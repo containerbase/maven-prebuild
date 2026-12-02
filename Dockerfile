@@ -1,4 +1,4 @@
-FROM ghcr.io/containerbase/base:15.1.4@sha256:5c1bcf1a9aa80b84d0d5ae1f1cec8fa1d68d6f3736f073fe352dde0e272ca207
+FROM ghcr.io/containerbase/base:15.1.5@sha256:2f7a141c4907a727ef7b87e9441173bf45dc8ef66919e1ca0dc9bb811dfd3116
 
 # required to test maven
 # TODO: only lts
