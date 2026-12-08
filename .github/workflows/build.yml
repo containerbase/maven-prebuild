@@ -1,26 +1,34 @@
 name: build
 
+# called by `build-pr.yml` and `build-push.yml`, which also hold the required
+# `success` check
 on:
-  push:
-    branches:
-      - main
+  workflow_call:
 
-  pull_request:
-
-  merge_group:
-
-  schedule:
-    - cron: '0 1 * * *'
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.number || github.ref_name }}
-  # don't cancel a running release or deployment on main
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
-permissions:
-  contents: read
+# no workflow `permissions`: every job sets its own
 
 jobs:
+  setup:
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read # labels of the merge group pull requests
+    outputs:
+      skip-build: ${{ steps.changes.outputs.skip-build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          show-progress: false
+
+      # pull requests and merge groups which only change the trigger file, docs
+      # or repo settings, or have the `ci:skip-build` label, skip the build;
+      # pushes and scheduled runs always build, see `.github/build-skip-paths`
+      - name: Check for changes that don't need the build
+        id: changes
+        uses: containerbase/internal-tools/changes@5f699aabde4d0b9a387bc2b3ef834f079643e59b # v5.5.8
+
   lint:
     # the scheduled builds only pick up new releases, the code is already linted
     if: github.event_name != 'schedule'
@@ -78,9 +86,14 @@ jobs:
     timeout-minutes: 60
 
     needs:
+      - setup
       - lint
-    # also run when lint was skipped on schedule
-    if: ${{ !cancelled() && !failure() }}
+    # also run when lint was skipped on schedule; skipped for draft pull
+    # requests and changes which don't need it, see `setup`
+    if: |
+      !cancelled() && !failure() &&
+      github.event.pull_request.draft != true &&
+      needs.setup.outputs.skip-build != 'true'
 
     permissions:
       contents: write
@@ -96,37 +109,4 @@ jobs:
         with:
           command: binary-builder
           dry-run: ${{github.ref_name != 'main'}}
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-  publish:
-    if: github.ref_name == 'main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-
-    concurrency:
-      group: publish
-      # let a running deployment finish
-      cancel-in-progress: false
-
-    needs:
-      - build
-
-    permissions:
-      pages: write
-      id-token: write
-
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          show-progress: false
-
-      - name: Deploy release list to GitHub Pages
-        id: deployment
-        uses: containerbase/internal-tools/publish-releases@5f699aabde4d0b9a387bc2b3ef834f079643e59b # v5.5.8
-        with:
           token: ${{ secrets.GITHUB_TOKEN }}

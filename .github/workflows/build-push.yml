@@ -1,0 +1,76 @@
+name: build-push
+
+on:
+  push:
+    # other branches are built by their pull request
+    branches:
+      - main
+  merge_group:
+  schedule:
+    - cron: '0 1 * * *'
+
+# pushes and scheduled runs on `main` publish releases, so they queue instead of
+# cancelling each other; each run builds all missing releases
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+    permissions:
+      contents: write
+      checks: write
+      pull-requests: read
+
+  # required check
+  success:
+    needs:
+      - build
+    runs-on: ubuntu-slim
+    timeout-minutes: 1
+    if: always()
+    steps:
+      - name: Fail for failed or cancelled build
+        if: |
+          needs.build.result == 'failure' ||
+          needs.build.result == 'cancelled'
+        run: exit 1
+
+  # only here, not in `build.yml`: a called workflow's jobs need their
+  # permissions from every caller, and pull requests must not get `pages: write`
+  publish:
+    if: github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    concurrency:
+      group: publish
+      # let a running deployment finish
+      cancel-in-progress: false
+
+    needs:
+      - build
+
+    permissions:
+      pages: write
+      id-token: write
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          show-progress: false
+
+      - name: Deploy release list to GitHub Pages
+        id: deployment
+        uses: containerbase/internal-tools/publish-releases@5f699aabde4d0b9a387bc2b3ef834f079643e59b # v5.5.8
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
