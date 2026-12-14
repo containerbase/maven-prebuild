@@ -71,6 +71,6 @@ jobs:
 
       - name: Deploy release list to GitHub Pages
         id: deployment
-        uses: containerbase/internal-tools/publish-releases@5501e809134a0c8caec06905a3b5a7042c530c48 # v5.6.1
+        uses: containerbase/internal-tools/publish-releases@be95d2934fcb73e202c69aed40bf85b1efe618ba # v5.6.2
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
